@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", Arial, sans-serif;
+      --voice-accent: #69e9ce;
+      --voice-secondary: #8b5cf6;
+      --voice-glow: rgba(112,91,246,.38);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #f5f6ff; background: transparent; }
+    .voice-panel {
+      min-height: 208px;
+      display: grid;
+      grid-template-columns: 152px 1fr;
+      align-items: center;
+      gap: 20px;
+      padding: 18px 22px;
+      overflow: hidden;
+      border: 1px solid color-mix(in srgb, var(--voice-accent) 34%, transparent);
+      border-radius: 24px;
+      background:
+        radial-gradient(circle at 8% 50%,var(--voice-glow),transparent 36%),
+        linear-gradient(115deg,rgba(17,19,39,.98),rgba(17,28,48,.96) 58%,rgba(32,25,61,.96));
+      box-shadow: 0 16px 42px rgba(0,0,0,.28), inset 0 0 48px rgba(89,114,255,.06);
+    }
+    .orb-stage {
+      width: 142px;
+      height: 142px;
+      position: relative;
+      display: grid;
+      place-items: center;
+    }
+    .orb-ring, .orb-glow, .orb {
+      position: absolute;
+      border-radius: 50%;
+    }
+    .orb-ring {
+      width: 138px;
+      height: 138px;
+      border: 1px solid color-mix(in srgb, var(--voice-accent) 36%, transparent);
+      animation: ring-pulse 3.2s ease-out infinite;
+    }
+    .orb-ring.second { animation-delay: 1.6s; }
+    .orb-glow {
+      width: 106px;
+      height: 106px;
+      background: var(--voice-glow);
+      filter: blur(13px);
+      animation: glow 2.4s ease-in-out infinite;
+    }
+    .orb {
+      width: 88px;
+      height: 88px;
+      background: radial-gradient(circle at 32% 26%, #fff8df 0, var(--voice-accent) 25%, var(--voice-secondary) 63%, #111a34 100%);
+      box-shadow: inset -8px -10px 20px rgba(5, 5, 22, .28), 0 8px 34px var(--voice-glow), 0 0 55px color-mix(in srgb, var(--voice-accent) 18%, transparent);
+      transition: transform .25s ease, box-shadow .25s ease;
+    }
+    .orb-stage.listening .orb {
+      transform: scale(1.1);
+      box-shadow: inset -8px -10px 20px rgba(5, 5, 22, .2), 0 0 42px var(--voice-glow), 0 0 65px color-mix(in srgb, var(--voice-accent) 30%, transparent);
+      animation: listening 1s ease-in-out infinite alternate;
+    }
+    .orb-stage.listening .orb-ring { animation-duration: 1.15s; }
+    .orb-stage.speaking .orb {
+      box-shadow: inset -8px -10px 20px rgba(5,5,22,.2), 0 0 38px var(--voice-glow), 0 0 68px color-mix(in srgb, var(--voice-accent) 32%, transparent);
+      animation: speaking .7s ease-in-out infinite alternate;
+    }
+    .orb-stage.speaking .orb-ring { animation-duration: 1.8s; }
+    .voice-copy { min-width: 0; }
+    .eyebrow {
+      color: var(--voice-accent);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    h2 { margin: 5px 0 5px; color: #f5f5ff; font-size: 24px; letter-spacing: -.045em; }
+    #status { min-height: 20px; margin: 0 0 14px; color: #b7bad0; font-size: 13px; line-height: 1.5; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      min-height: 38px;
+      padding: 0 14px;
+      border: 1px solid rgba(145,137,198,.34);
+      border-radius: 11px;
+      color: #eeefff;
+      background: linear-gradient(135deg,#1d1d35,#152137);
+      font: 700 12px "Segoe UI", Arial, sans-serif;
+      cursor: pointer;
+      transition: transform .15s ease, background .15s ease, border-color .15s ease;
+    }
+    button:hover { transform: translateY(-1px); border-color: var(--voice-accent); box-shadow: 0 7px 20px var(--voice-glow); }
+    button:focus-visible { outline: 2px solid var(--voice-accent); outline-offset: 2px; }
+    button.primary { color: #fff; border-color: var(--voice-accent); background: linear-gradient(105deg,var(--voice-secondary),var(--voice-accent)); }
+    button.primary:hover { filter: brightness(1.12); }
+    button:disabled { opacity: .48; cursor: not-allowed; transform: none; }
+    .waves { height: 22px; display: flex; align-items: center; gap: 3px; margin-top: 11px; }
+    .waves span {
+      width: 3px; height: 5px; border-radius: 4px; background: var(--voice-accent);
+      animation: wave 1s ease-in-out infinite;
+      animation-play-state: paused;
+    }
+    .waves span:nth-child(2n) { animation-delay: .14s; }
+    .waves span:nth-child(3n) { animation-delay: .28s; }
+    .listening + .voice-copy .waves span { animation-play-state: running; }
+    .speaking + .voice-copy .waves span { animation-play-state: running; }
+    @keyframes ring-pulse {
+      0% { transform: scale(.74); opacity: .85; }
+      100% { transform: scale(1.08); opacity: 0; }
+    }
+    @keyframes glow { 50% { transform: scale(1.13); opacity: .72; } }
+    @keyframes listening { to { transform: scale(1.16); } }
+    @keyframes speaking { to { transform: scale(1.06); } }
+    @keyframes wave { 50% { height: 19px; } }
+    @media (max-width: 560px) {
+      .voice-panel { grid-template-columns: 92px 1fr; gap: 12px; padding: 15px; }
+      .orb-stage { width: 88px; height: 108px; }
+      .orb-ring { width: 86px; height: 86px; }
+      .orb-glow { width: 68px; height: 68px; }
+      .orb { width: 58px; height: 58px; }
+      h2 { font-size: 20px; }
+      .controls { gap: 6px; }
+      button { padding: 0 10px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+    }
+  </style>
+</head>
+<body>
+  <section class="voice-panel" aria-label="Zyra voice assistant">
+    <div class="orb-stage" id="orb-stage" aria-hidden="true">
+      <div class="orb-ring"></div>
+      <div class="orb-ring second"></div>
+      <div class="orb-glow"></div>
+      <div class="orb"></div>
+    </div>
+    <div class="voice-copy">
+      <div class="eyebrow">FITZYRA · VOICE INTELLIGENCE</div>
+      <h2>Talk with Zyra</h2>
+      <p id="status" role="status">Ready when you are. Ask a fitness question out loud.</p>
+      <div class="controls">
+        <button id="listen" class="primary" type="button">🎙 Start listening</button>
+        <button id="wake" type="button">Say “Hey Zyra”</button>
+        <button id="stop" type="button" disabled>Stop</button>
+        <button id="stop-speaking" type="button">Stop speaking</button>
+      </div>
+      <div class="waves" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+  </section>
+  <script>
+    (() => {
+      const status = document.getElementById("status");
+      const listenButton = document.getElementById("listen");
+      const stopButton = document.getElementById("stop");
+      const orbStage = document.getElementById("orb-stage");
+      let recognition = null;
+      let listening = false;
+      let wakeMode = false;
+      let waitingForWakeQuestion = false;
+      let capabilitySent = false;
+      let previousReplyId = "";
+      let previousReplayId = "";
+      let initialRender = true;
+      let latestArgs = {};
+      let speechGeneration = 0;
+
+      function sendMessage(type, data) {
+        window.parent.postMessage(
+          Object.assign({ isStreamlitMessage: true, type }, data || {}),
+          "*"
+        );
+      }
+
+      function setValue(value) {
+        sendMessage("streamlit:setComponentValue", { value, dataType: "json" });
+      }
+
+      function eventId() {
+        return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      }
+
+      function updateListeningState(isListening) {
+        listening = isListening;
+        orbStage.classList.toggle("listening", isListening);
+        listenButton.disabled = isListening;
+        stopButton.disabled = !isListening;
+        if (isListening) status.textContent = "Listening… speak naturally, then pause.";
+      }
+
+      function emitError(code, message, fallback) {
+        status.textContent = message;
+        setValue({ kind: "error", code, message, fallback, id: eventId() });
+      }
+
+      function startListening(useWakePhrase = false) {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+          emitError("unsupported", "Speech recognition is not available in this browser.", true);
+          return;
+        }
+        try {
+          wakeMode = useWakePhrase;
+          waitingForWakeQuestion = false;
+          recognition = new SpeechRecognition();
+          recognition.lang = latestArgs.language || "en-IN";
+          recognition.continuous = wakeMode;
+          recognition.interimResults = wakeMode;
+          recognition.maxAlternatives = 1;
+          recognition.onstart = () => updateListeningState(true);
+          recognition.onresult = (event) => {
+            let text = "";
+            for (let index = event.resultIndex; index < event.results.length; index += 1) {
+              const result = event.results[index];
+              if (result.isFinal && result[0]) text += ` ${result[0].transcript}`;
+            }
+            text = text.trim();
+            if (wakeMode) {
+              if (!text) return;
+              if (waitingForWakeQuestion) {
+                waitingForWakeQuestion = false;
+                status.textContent = "Got it. Zyra is preparing your answer.";
+                setValue({ kind: "transcript", text, id: eventId() });
+                return;
+              }
+              const wake = text.match(/(?:hey\s+)?zyra\b/i);
+              if (!wake) {
+                status.textContent = "Wake phrase is active. Say “Hey Zyra” followed by your question.";
+                return;
+              }
+              const question = text.slice(wake.index + wake[0].length).replace(/^[\s,.:;!?-]+/, "").trim();
+              if (question) {
+                status.textContent = "Got it. Zyra is preparing your answer.";
+                setValue({ kind: "transcript", text: question, id: eventId() });
+              } else {
+                waitingForWakeQuestion = true;
+                status.textContent = "I'm listening. Ask your fitness question.";
+              }
+              return;
+            }
+            updateListeningState(false);
+            if (text) {
+              status.textContent = "Got it. Zyra is preparing your answer.";
+              setValue({ kind: "transcript", text, id: eventId() });
+            } else {
+              status.textContent = "I didn't catch that. Try speaking a little closer to your microphone.";
+            }
+          };
+          recognition.onerror = (event) => {
+            updateListeningState(false);
+            wakeMode = false;
+            const messages = {
+              "not-allowed": "Microphone access is blocked. Allow it in your browser settings, or use recorded-audio fallback.",
+              "service-not-allowed": "Speech recognition is unavailable. Use recorded-audio fallback instead.",
+              "audio-capture": "No microphone was found. Connect a microphone or use recorded-audio fallback.",
+              "no-speech": "I didn't hear speech. Try again or use recorded-audio fallback.",
+              "network": "Browser speech recognition had a network issue. Try again or use recorded-audio fallback."
+            };
+            const message = messages[event.error] || "I couldn't hear that clearly. Check your microphone and try again.";
+            emitError(event.error || "recognition-error", message,
+              ["not-allowed", "service-not-allowed", "audio-capture", "network"].includes(event.error));
+          };
+          recognition.onend = () => {
+            if (wakeMode && listening) {
+              window.setTimeout(() => {
+                if (wakeMode && listening && recognition) {
+                  try { recognition.start(); } catch (error) {
+                    updateListeningState(false);
+                    wakeMode = false;
+                  }
+                }
+              }, 250);
+            } else if (listening) {
+              updateListeningState(false);
+            }
+          };
+          recognition.start();
+        } catch (error) {
+          updateListeningState(false);
+          emitError("start-failed", "Couldn't start the microphone. Check its browser permission and try again.", true);
+        }
+      }
+
+      function stopListening() {
+        if (recognition && listening) recognition.stop();
+        wakeMode = false;
+        waitingForWakeQuestion = false;
+        updateListeningState(false);
+      }
+
+      function speak(text) {
+        if (!text || latestArgs.muted || !("speechSynthesis" in window)) {
+          if (!("speechSynthesis" in window)) {
+            status.textContent = "Voice replies aren't supported here; Zyra's text answers are still available.";
+          }
+          return;
+        }
+        const generation = ++speechGeneration;
+        window.speechSynthesis.cancel();
+        orbStage.classList.remove("speaking");
+        const utterance = new SpeechSynthesisUtterance(text);
+        const voices = window.speechSynthesis.getVoices();
+        const preferred = voices.find((voice) =>
+          /samantha|zira|aria|jenny|female/i.test(voice.name)
+        ) || voices.find((voice) => /^en(-|_)/i.test(voice.lang));
+        if (preferred) utterance.voice = preferred;
+        utterance.rate = 0.98;
+        utterance.pitch = 1.04;
+        utterance.onstart = () => {
+          if (generation !== speechGeneration) return;
+          orbStage.classList.add("speaking");
+          status.textContent = "Zyra is speaking. You can interrupt at any time.";
+        };
+        utterance.onend = () => {
+          if (generation !== speechGeneration) return;
+          orbStage.classList.remove("speaking");
+          status.textContent = "Ready for your next question.";
+        };
+        utterance.onerror = () => {
+          if (generation !== speechGeneration) return;
+          orbStage.classList.remove("speaking");
+          status.textContent = "Voice playback stopped. Zyra's text reply is still available.";
+        };
+        window.speechSynthesis.speak(utterance);
+      }
+
+      function onRender(args) {
+        latestArgs = args || {};
+        const validHex = (value, fallback) =>
+          /^#[0-9a-f]{6}$/i.test(String(value || "")) ? String(value) : fallback;
+        document.documentElement.style.setProperty(
+          "--voice-accent",
+          validHex(latestArgs.theme_accent, "#69e9ce")
+        );
+        document.documentElement.style.setProperty(
+          "--voice-secondary",
+          validHex(latestArgs.theme_secondary, "#8b5cf6")
+        );
+        const glow = String(latestArgs.theme_glow || "");
+        document.documentElement.style.setProperty(
+          "--voice-glow",
+          /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(0|1|0?\.\d+)\s*\)$/.test(glow)
+            ? glow
+            : "rgba(112,91,246,.38)"
+        );
+        if (initialRender) {
+          previousReplyId = String(latestArgs.reply_id || "");
+          previousReplayId = String(latestArgs.replay_id || "");
+          initialRender = false;
+        } else {
+          const replyId = String(latestArgs.reply_id || "");
+          if (replyId && replyId !== previousReplyId) {
+            previousReplyId = replyId;
+            if (latestArgs.speak && !latestArgs.muted) speak(latestArgs.reply || "");
+          }
+          const replayId = String(latestArgs.replay_id || "");
+          if (replayId && replayId !== previousReplayId) {
+            previousReplayId = replayId;
+            if (!latestArgs.muted) speak(latestArgs.reply || "");
+          }
+        }
+        if (latestArgs.muted && "speechSynthesis" in window) {
+          speechGeneration += 1;
+          window.speechSynthesis.cancel();
+          orbStage.classList.remove("speaking");
+        }
+
+        if (!capabilitySent) {
+          capabilitySent = true;
+          const supported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+          setValue({ kind: supported ? "supported" : "unsupported", id: eventId() });
+        }
+      }
+
+      listenButton.addEventListener("click", startListening);
+      document.getElementById("wake").addEventListener("click", () => startListening(true));
+      stopButton.addEventListener("click", stopListening);
+      document.getElementById("stop-speaking").addEventListener("click", () => {
+        speechGeneration += 1;
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        orbStage.classList.remove("speaking");
+        status.textContent = "Voice playback stopped.";
+      });
+      window.addEventListener("message", (event) => {
+        if (event.data && event.data.type === "streamlit:render") {
+          onRender(event.data.args);
+        }
+      });
+      sendMessage("streamlit:componentReady", { apiVersion: 1 });
+      sendMessage("streamlit:setFrameHeight", { height: 270 });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #f0f1ff; background: transparent; font: 14px Inter, Arial, sans-serif; }
+    .panel {
+      padding: 18px; border: 1px solid rgba(149,135,226,.32); border-radius: 22px;
+      background: radial-gradient(ellipse at 0% 0%,rgba(105,76,205,.16),transparent 42%),
+        linear-gradient(135deg,#191a31,#101827 70%,#211b3c);
+      box-shadow: 0 16px 42px rgba(0,0,0,.24);
+    }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .eyebrow { color: #b7a5ff; text-transform: uppercase; letter-spacing: .16em; font-size: 10px; font-weight: 800; }
+    h2 { margin: 4px 0 7px; color: #f7f6ff; font-size: 23px; letter-spacing: -.035em; }
+    p { color: #b6bad0; line-height: 1.55; }
+    .video-frame { position: relative; width: 100%; min-height: 300px; margin: 14px 0; overflow: hidden; border: 1px solid rgba(133,131,186,.36); border-radius: 18px; background: radial-gradient(ellipse at center,#292644,#101322 75%); }
+    video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    canvas { pointer-events: none; }
+    .placeholder { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; color: #c4c5d8; text-align: center; }
+    .status { min-height: 24px; color: #e0dcff; font-weight: 650; }
+    .metrics { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .metric { min-width: 130px; padding: 12px 15px; border: 1px solid rgba(133,131,186,.32); border-radius: 15px; background: linear-gradient(135deg,rgba(31,30,54,.96),rgba(17,26,41,.96)); }
+    .metric strong { display: block; color: #8df2d2; font-size: 23px; }
+    .metric small { color: #9290a3; }
+    button { min-height: 40px; padding: 0 16px; border: 1px solid #9880ff; border-radius: 12px; color: white; background: linear-gradient(105deg,#7b4ee8,#575de8 62%,#3479d7); font-size: 13px; font-weight: 750; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease; }
+    button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(96,81,215,.25); }
+    button:focus-visible { outline: 2px solid #8cebd7; outline-offset: 2px; }
+    button.secondary { border-color: rgba(145,137,198,.34); background: linear-gradient(135deg,#1d1d35,#152137); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .privacy { margin-top: 12px; font-size: 12px; color: #9da2b8; line-height: 1.55; }
+    @media (max-width: 560px) { .video-frame { min-height: 240px; } .panel { padding: 14px; } }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <div class="eyebrow">On-device pose analysis</div>
+    <h2>Squat Form Analyzer</h2>
+    <p>Face the camera from the side with your full body visible. Zyra estimates movement and repetitions; it cannot diagnose injuries or guarantee form.</p>
+    <div class="video-frame">
+      <video id="video" playsinline muted></video>
+      <canvas id="canvas"></canvas>
+      <div class="placeholder" id="placeholder">Camera is off. Start only when you are ready; processing stays on this device.</div>
+    </div>
+    <div class="row">
+      <button id="start" type="button">Start camera & analysis</button>
+      <button id="stop" class="secondary" type="button" disabled>Stop camera</button>
+      <button id="reset" class="secondary" type="button">Reset reps</button>
+    </div>
+    <div class="metrics">
+      <div class="metric"><strong id="reps">0</strong><small>Estimated reps</small></div>
+      <div class="metric"><strong id="angle">—</strong><small>Estimated knee angle</small></div>
+    </div>
+    <p class="status" id="status" role="status">Ready. Camera permission is requested only after you start.</p>
+    <div class="privacy">Privacy: video and pose landmarks stay in your browser and are not saved or sent to the backend. The pose model is downloaded from Google's MediaPipe model host when analysis starts.</div>
+  </main>
+  <script type="module">
+    let DrawingUtils;
+    let FilesetResolver;
+    let PoseLandmarker;
+    try {
+      ({ DrawingUtils, FilesetResolver, PoseLandmarker } = await import(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs"
+      ));
+    } catch (error) {
+      document.getElementById("status").textContent =
+        "The pose library could not load. Check your internet connection and reload this page.";
+      document.getElementById("start").disabled = true;
+    }
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const status = document.getElementById("status");
+    const placeholder = document.getElementById("placeholder");
+    const startButton = document.getElementById("start");
+    const stopButton = document.getElementById("stop");
+    const repsElement = document.getElementById("reps");
+    const angleElement = document.getElementById("angle");
+    let stream = null;
+    let landmarker = null;
+    let animationFrame = null;
+    let reps = 0;
+    let phase = "standing";
+    let lastDetectionTime = -1;
+
+    function sendValue(kind, extra = {}) {
+      window.parent.postMessage({
+        isStreamlitMessage: true,
+        type: "streamlit:setComponentValue",
+        dataType: "json",
+        value: { kind, reps, ...extra, id: `${Date.now()}-${Math.random().toString(16).slice(2)}` }
+      }, "*");
+    }
+
+    function angleAt(a, b, c) {
+      const radians = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+      let degrees = Math.abs(radians * 180 / Math.PI);
+      return degrees > 180 ? 360 - degrees : degrees;
+    }
+
+    async function createLandmarker() {
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      const options = {
+        baseOptions: {
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+        },
+        runningMode: "VIDEO",
+        numPoses: 1
+      };
+      try {
+        return await PoseLandmarker.createFromOptions(vision, {
+          ...options,
+          baseOptions: { ...options.baseOptions, delegate: "GPU" }
+        });
+      } catch (gpuError) {
+        return PoseLandmarker.createFromOptions(vision, options);
+      }
+    }
+
+    function drawResults(landmarks) {
+      if (video.videoWidth !== canvas.width || video.videoHeight !== canvas.height) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!landmarks.length) {
+        status.textContent = "No pose detected. Improve lighting and keep your full body in view.";
+        return;
+      }
+      const drawing = new DrawingUtils(ctx);
+      drawing.drawConnectors(landmarks[0], PoseLandmarker.POSE_CONNECTIONS, {
+        color: "#78f0ce", lineWidth: 3
+      });
+      drawing.drawLandmarks(landmarks[0], {
+        color: "#ff71c8", fillColor: "#151321", lineWidth: 1, radius: 3
+      });
+
+      const points = landmarks[0];
+      const candidates = [
+        [points[23], points[25], points[27]],
+        [points[24], points[26], points[28]]
+      ].filter((chain) => chain.every((point) => point && (point.visibility ?? 1) > 0.45));
+      if (!candidates.length) {
+        status.textContent = "Pose found. Turn slightly sideways so a hip, knee, and ankle are visible.";
+        return;
+      }
+      const kneeAngle = angleAt(...candidates[0]);
+      angleElement.textContent = `${Math.round(kneeAngle)}°`;
+      if (kneeAngle < 115 && phase === "standing") {
+        phase = "lowered";
+        status.textContent = "Lowered phase detected. Keep the range comfortable and controlled.";
+      } else if (kneeAngle > 155 && phase === "lowered") {
+        phase = "standing";
+        reps += 1;
+        repsElement.textContent = String(reps);
+        status.textContent = "Rep counted. Reset your stance and continue only if it feels comfortable.";
+        sendValue("rep", { knee_angle: Math.round(kneeAngle) });
+      } else if (phase === "standing") {
+        status.textContent = "Pose tracked. Begin a comfortable squat when ready.";
+      } else {
+        status.textContent = "Move smoothly; stop if you feel pain, dizziness, or unusual discomfort.";
+      }
+    }
+
+    function detectFrame() {
+      if (!landmarker || video.readyState < 2) {
+        animationFrame = requestAnimationFrame(detectFrame);
+        return;
+      }
+      const now = performance.now();
+      if (now > lastDetectionTime) {
+        const result = landmarker.detectForVideo(video, now);
+        drawResults(result.landmarks || []);
+        lastDetectionTime = now;
+      }
+      animationFrame = requestAnimationFrame(detectFrame);
+    }
+
+    async function startCamera() {
+      if (!PoseLandmarker) {
+        status.textContent = "Pose analysis is unavailable because the model library did not load.";
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        status.textContent = "Camera access requires a supported browser on localhost or HTTPS.";
+        sendValue("error", { message: status.textContent });
+        return;
+      }
+      startButton.disabled = true;
+      status.textContent = "Loading the pose model…";
+      try {
+        landmarker = await createLandmarker();
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        placeholder.style.display = "none";
+        stopButton.disabled = false;
+        status.textContent = "Camera active. Processing stays in this browser.";
+        sendValue("started");
+        detectFrame();
+      } catch (error) {
+        stopCamera();
+        startButton.disabled = false;
+        status.textContent = error && error.name === "NotAllowedError"
+          ? "Camera permission was denied. Allow camera access in your browser to continue."
+          : "Could not start pose analysis. Check camera access and internet for the model download.";
+        sendValue("error", { message: status.textContent });
+      }
+    }
+
+    function stopCamera() {
+      if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+      animationFrame = null;
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      stream = null;
+      video.srcObject = null;
+      if (landmarker) landmarker.close();
+      landmarker = null;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      placeholder.style.display = "grid";
+      stopButton.disabled = true;
+      startButton.disabled = false;
+      status.textContent = "Camera stopped. No video was saved or uploaded.";
+      sendValue("stopped");
+    }
+
+    startButton.addEventListener("click", startCamera);
+    stopButton.addEventListener("click", stopCamera);
+    document.getElementById("reset").addEventListener("click", () => {
+      reps = 0;
+      phase = "standing";
+      repsElement.textContent = "0";
+      angleElement.textContent = "—";
+      status.textContent = "Rep estimate reset.";
+      sendValue("reset");
+    });
+    window.addEventListener("pagehide", stopCamera);
+    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }, "*");
+    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 620 }, "*");
+  </script>
+</body>
+</html>
